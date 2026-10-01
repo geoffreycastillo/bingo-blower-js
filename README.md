@@ -89,10 +89,6 @@ Adds balls to the blower.
 
 Removes balls from the blower. Same arguments as `addBalls()`.
 
-### `blower.balls`
-
-Number of balls of each colour currently in the blower, e.g. `[{colour: 'MediumBlue', label: 'blue', count: 2}]`.
-
 ### `blower.drawBall()`
 
 Shows the target, lets the balls tumble for `timeSeconds`, stops them, then highlights the ball closest to the target.
@@ -124,12 +120,15 @@ Stops the simulation, so that a new bingo-blower can be created on the same canv
 - `stop()`, `start()` and `countBodies()` are removed.
 - No longer needs the `matter-attractors` plugin: the wind is built in. The simulation is unchanged.
 - `bingo-blower.js` can be loaded before or after matter.js.
+- `blower.balls` is removed, so that subjects cannot read the number of balls from the browser console.
+  If you need the number of balls, keep track of it in your own code.
+  See the [wiki](https://github.com/geoffreycastillo/bingo-blower-js/wiki) for how to make the number of balls harder to find.
 
 ## Limitations
 
 `bingo-blower.js` needs a browser from 2021 or later (Chrome 84, Firefox 90, Safari 15).
 On devices too slow to keep up, the balls will move slower.
-The [wiki](https://github.com/geoffreycastillo/bingo-blower-js/wiki/Using-bingo-blower.js-in-an-experiment) explains how to record participants' browser and frame rate.
+The [wiki](https://github.com/geoffreycastillo/bingo-blower-js/wiki) explains how to record participants' browser and frame rate.
 
 ## Citation
 
