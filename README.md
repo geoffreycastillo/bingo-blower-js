@@ -175,7 +175,7 @@ The [wiki](https://github.com/geoffreycastillo/bingo-blower-js/wiki) explains ho
 
 ## Citation
 
-If you use `bingo-blower.js`, please cite our paper: [Andersson, Castillo and Wengström, "Generating ambiguity with a virtual bingo blower"](https://geoffreycastillo.com/pdf/Andersson,Castillo,Wengstroem-Generating-ambiguity-with-a-virtual-bingo-blower.pdf)
+If you use `bingo-blower.js`, please cite our paper: [Andersson, Castillo and Wengström, "The Virtual Bingo Blower: An open-source tool to generate ambiguity and risk in experiments"](https://geoffreycastillo.com/pdf/Andersson,Castillo,Wengstroem-The-Virtual-Bingo-Blower.pdf)
 
 ## Bugs? Suggestions?
 
