@@ -11,7 +11,7 @@
         frictionAir: 0.001,
         frictionStatic: 0.001,
         restitution: 0.7,
-        windForce: 9e-4,
+        windForce: 1.04e-3,
         targetColour: 'LightGray',
         targetWidth: 0.1,
         targetThickness: 0.02,
@@ -80,6 +80,8 @@
     const WIND_SOURCE_X = CENTRE;
     const WIND_SOURCE_Y = WORLD_SIZE;
     const WIND_SOURCE_RADIUS = 0.1 * WORLD_SIZE;
+    const WIND_FULL_HEIGHT = 0.3 * WORLD_SIZE;
+    const WIND_ZERO_HEIGHT = 0.7 * WORLD_SIZE;
     const EDGE_FEATHER = 0.11;
     const START_BLUR = 0.2;
     const BOTTOM_WALL_ANGLE = 0.361799;
@@ -225,7 +227,8 @@
          * @param {number} [options.frictionAir=0.001] - Air resistance of the balls
          * @param {number} [options.frictionStatic=0.001] - How much force it takes to move a stationary ball
          * @param {number} [options.restitution=0.7] - Bounciness of the balls
-         * @param {number} [options.windForce=9e-4] - How strong the air blows at the bottom of the blower
+         * @param {number} [options.windForce=1.04e-3] - How strong the air blows at the bottom of the blower. The air
+         * blows up from the bottom centre, and fades out between 30% and 70% of the blower's height
          * @param {string} [options.targetColour='LightGray'] - Colour of the target
          * @param {number} [options.targetWidth=0.1] - Width of the target, as a fraction of the blower's width
          * @param {number} [options.targetThickness=0.02] - Thickness of the target, as a fraction of the blower's width
@@ -1113,9 +1116,11 @@
             for (const ball of this.#balls) {
                 const distanceX = Math.abs(WIND_SOURCE_X - ball.position.x);
                 const distanceY = WIND_SOURCE_Y - ball.position.y;
+                const fadeRange = WIND_ZERO_HEIGHT - WIND_FULL_HEIGHT;
+                const fade = Matter.Common.clamp((WIND_ZERO_HEIGHT - distanceY) / fadeRange, 0, 1);
 
-                if (distanceX < 2 * WIND_SOURCE_RADIUS) {
-                    Matter.Body.applyForce(ball, ball.position, {x: 0, y: -force * WORLD_SIZE / distanceY});
+                if (distanceX < 2 * WIND_SOURCE_RADIUS && fade > 0) {
+                    Matter.Body.applyForce(ball, ball.position, {x: 0, y: -force * WORLD_SIZE / distanceY * fade});
                 }
             }
         }

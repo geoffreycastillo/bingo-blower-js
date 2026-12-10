@@ -88,7 +88,7 @@ All options are optional.
 | `frictionAir` | `0.001` | Air resistance of the balls |
 | `frictionStatic` | `0.001` | How much force it takes to move a stationary ball |
 | `restitution` | `0.7` | Bounciness of the balls |
-| `windForce` | `9e-4` | How strong the air blows at the bottom of the blower |
+| `windForce` | `1.04e-3` | How strong the air blows at the bottom of the blower |
 | `targetColour` | `'LightGray'` | Colour of the target |
 | `targetWidth` | `0.1` | Width of the target, as a fraction of the bingo-blower's width |
 | `targetThickness` | `0.02` | Thickness of the target, as a fraction of the bingo-blower's width |
