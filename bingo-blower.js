@@ -17,11 +17,16 @@
         drawnBallHighlight: 'Black',
         drawnBallThickness: 0.25,
         timeSeconds: 3,
-        revealSeconds: 0,
+        blurSeconds: 0,
         frostedEdges: false,
         edgeBlur: 0.12,
         edgeBand: 0.44,
         edgeFrost: 0.5,
+        hiddenColours: false,
+        revealOnDraw: 'drawn',
+        hideOnReset: true,
+        ballCoverColour: 'Black',
+        revealSeconds: 2,
     };
 
     const FRACTION_OPTIONS = [
@@ -35,6 +40,8 @@
         'edgeBand',
         'edgeFrost',
     ];
+
+    const REVEAL_ON_DRAW_VALUES = ['drawn', 'all', 'none'];
 
     const DEFAULT_COLOURS = ['Red', 'MediumBlue', 'Gold', 'LimeGreen', 'Sienna'];
 
@@ -62,7 +69,7 @@
     const WORLD_SIZE = 500;
     const WALL_THICKNESS = WORLD_SIZE;
     const EDGE_FEATHER = 0.11;
-    const REVEAL_BLUR = 0.2;
+    const START_BLUR = 0.2;
     const BOTTOM_WALL_ANGLE = 0.361799;
     const MAX_SPEED = 20;
     const HIGHLIGHT_DELAY_MS = 1000;
@@ -95,6 +102,21 @@
             if (!(value >= 0 && value <= 1)) {
                 throw new Error(`BingoBlower: ${name} is ${value} but must be a fraction between 0 and 1`);
             }
+        }
+    }
+
+    function checkRevealOnDraw(options) {
+        const {revealOnDraw} = options;
+        if (!REVEAL_ON_DRAW_VALUES.includes(revealOnDraw)) {
+            const allowed = REVEAL_ON_DRAW_VALUES.join(', ');
+            throw new Error(`BingoBlower: revealOnDraw is ${revealOnDraw} but must be one of ${allowed}`);
+        }
+    }
+
+    function checkBallCoverColour(options) {
+        const {ballCoverColour} = options;
+        if (!CSS.supports('color', ballCoverColour)) {
+            throw new Error(`BingoBlower: ballCoverColour is ${ballCoverColour} but must be a CSS colour`);
         }
     }
 
@@ -168,6 +190,8 @@
         #blurSteps;
         #frostBand;
         #frostedEdges;
+        #newBallsCovered;
+        #revealedByDraw = [];
         #balls = [];
         #numbered = false;
         #drawnBall = null;
@@ -196,7 +220,7 @@
          * @param {number} [options.drawnBallThickness=0.25] - Thickness of the ring around the ball drawn, as a fraction of
          * the ball's diameter. The ring sits outside the ball
          * @param {number} [options.timeSeconds=3] - How long the balls keep tumbling after the target appears
-         * @param {number} [options.revealSeconds=0] - How long the blower takes to go from blurry to sharp (0 for no blur)
+         * @param {number} [options.blurSeconds=0] - How long the blower takes to go from blurry to sharp (0 for no blur)
          * @param {boolean} [options.frostedEdges=false] - Whether the edges of the blower start frosted,
          * so that the balls there cannot be counted. Use `addFrostedEdges()` and `removeFrostedEdges()` to change it later
          * @param {number} [options.edgeBlur=0.12] - How much the frosted edges are blurred: roughly the size of the area
@@ -204,11 +228,21 @@
          * @param {number} [options.edgeBand=0.44] - How much of the blower's width is frosted, split equally between both
          * sides: 0.5 frosts a quarter from each side, 1 frosts everything
          * @param {number} [options.edgeFrost=0.5] - How much the frosted edges are washed out to white, from 0 (not at all) to 1 (completely)
+         * @param {boolean} [options.hiddenColours=false] - Whether the balls start covered, so that their colours and
+         * numbers cannot be seen. Use `hideColours()` and `revealColours()` to change it later
+         * @param {string} [options.revealOnDraw='drawn'] - What `drawBall()` reveals when the balls are covered: 'drawn'
+         * (the ball drawn, when it is highlighted), 'all' (before the target appears) or 'none'
+         * @param {boolean} [options.hideOnReset=true] - Whether `reset()` covers again the balls that the draw revealed.
+         * With `revealOnDraw: 'all'`, it covers every ball
+         * @param {string} [options.ballCoverColour='Black'] - Colour of the cover over the balls, as a CSS colour
+         * @param {number} [options.revealSeconds=2] - How long the cover takes to fade away when balls are revealed
          */
         constructor(options = {}) {
             this.#options = {...DEFAULT_OPTIONS, ...options};
             checkFractions(this.#options);
-            const {el, width, revealSeconds} = this.#options;
+            checkRevealOnDraw(this.#options);
+            checkBallCoverColour(this.#options);
+            const {el, width, blurSeconds} = this.#options;
 
             const canvas = document.getElementById(el);
             if (!canvas) {
@@ -238,6 +272,7 @@
             });
 
             this.#frostedEdges = this.#options.frostedEdges;
+            this.#newBallsCovered = this.#options.hiddenColours;
             this.#edgeMask = this.#createEdgeMask();
             this.#blurSteps = this.#createBlurSteps();
             this.#frostBand = this.#createCanvas(width);
@@ -278,7 +313,12 @@
             Matter.Render.run(this.#render);
             Matter.Runner.run(this.#runner, this.#engine);
 
+            Matter.Events.on(this.#render, 'beforeRender', () => {
+                this.#updateCovers();
+            });
+
             Matter.Events.on(this.#render, 'afterRender', () => {
+                this.#drawCovers(this.#balls);
                 if (this.#frostedEdges) {
                     this.#frostEdges();
                 }
@@ -287,9 +327,9 @@
                 }
             });
 
-            if (revealSeconds > 0) {
-                const blur = REVEAL_BLUR * width;
-                canvas.animate([{filter: `blur(${blur}px)`}, {filter: 'blur(0px)'}], revealSeconds * 1000);
+            if (blurSeconds > 0) {
+                const blur = START_BLUR * width;
+                canvas.animate([{filter: `blur(${blur}px)`}, {filter: 'blur(0px)'}], blurSeconds * 1000);
             }
         }
 
@@ -354,19 +394,31 @@
 
         /**
          * Shows the target, lets the balls tumble for `timeSeconds`, stops them, then highlights the ball closest to the
-         * target.
-         * @returns {Promise<?Draw>} The ball drawn, or null if `reset()`, `destroy()` or another `drawBall()` was called
-         * during the draw
+         * target. If the balls are covered, also reveals what `revealOnDraw` says: all balls before the target appears,
+         * or the ball drawn when it is highlighted.
+         * @returns {Promise<?Draw>} The ball drawn, as soon as it is highlighted, or null if `reset()`, `destroy()` or
+         * another `drawBall()` was called during the draw
          */
         async drawBall() {
             if (this.#balls.length === 0) {
                 throw new Error('BingoBlower: there are no balls to draw');
             }
 
+            const {revealOnDraw} = this.#options;
             const drawId = ++this.#drawId;
 
             this.#locked = true;
             this.#disableMouse();
+
+            if (revealOnDraw === 'all' && this.#balls.some(ball => ball.plugin.covered)) {
+                this.#newBallsCovered = false;
+                this.#revealedByDraw.push(...this.#startReveal(this.#balls));
+                await sleep(this.#remainingRevealMilliseconds());
+                if (drawId !== this.#drawId) {
+                    return null;
+                }
+            }
+
             this.#target.render.visible = true;
             await sleep(this.#options.timeSeconds * 1000);
             if (drawId !== this.#drawId) {
@@ -382,6 +434,9 @@
             }
 
             this.#drawnBall = ball;
+            if (revealOnDraw === 'drawn') {
+                this.#revealedByDraw.push(...this.#startReveal([ball]));
+            }
 
             return {
                 colour: ball.render.fillStyle,
@@ -391,13 +446,24 @@
         }
 
         /**
-         * Hides the target, removes the highlight and lets the balls move again. Cancels a draw in progress.
+         * Hides the target, removes the highlight and lets the balls move again. Cancels a draw in progress. If
+         * `hideOnReset` is true, also covers again the balls that the draw revealed (every ball if `revealOnDraw` is
+         * 'all').
          */
         reset() {
             this.#drawId++;
             this.#target.render.visible = false;
 
             this.#drawnBall = null;
+
+            if (this.#options.hideOnReset && this.#revealedByDraw.length > 0) {
+                if (this.#options.revealOnDraw === 'all') {
+                    this.hideColours();
+                } else {
+                    this.#cover(this.#revealedByDraw);
+                }
+            }
+            this.#revealedByDraw = [];
 
             this.#unfreeze();
 
@@ -439,6 +505,26 @@
          */
         removeFrostedEdges() {
             this.#frostedEdges = false;
+        }
+
+        /**
+         * Covers every ball at once, so that their colours and numbers cannot be seen. Balls added later are covered
+         * too.
+         */
+        hideColours() {
+            this.#newBallsCovered = true;
+            this.#cover(this.#balls);
+        }
+
+        /**
+         * Fades the cover away from every ball over `revealSeconds`, showing their true colours and numbers. The balls
+         * keep moving.
+         * @returns {Promise<void>} Resolves when the fade ends, or straight away if no ball is covered
+         */
+        revealColours() {
+            this.#newBallsCovered = false;
+            this.#startReveal(this.#balls);
+            return sleep(this.#remainingRevealMilliseconds());
         }
 
         /**
@@ -561,6 +647,90 @@
             }
             Matter.Render.startViewTransform(this.#render);
             Matter.Render.bodies(this.#render, sharpBodies, context);
+            Matter.Render.endViewTransform(this.#render);
+
+            if (this.#drawnBall) {
+                this.#drawCovers([this.#drawnBall]);
+            }
+        }
+
+        #cover(balls) {
+            for (const ball of balls) {
+                ball.plugin.covered = true;
+                ball.plugin.revealStartTime = null;
+            }
+        }
+
+        #startReveal(balls) {
+            const now = performance.now();
+            const revealed = balls.filter(ball => ball.plugin.covered && ball.plugin.revealStartTime === null);
+
+            for (const ball of revealed) {
+                ball.plugin.revealStartTime = now;
+            }
+
+            return revealed;
+        }
+
+        #coverOpacity(ball, now) {
+            if (!ball.plugin.covered) {
+                return 0;
+            }
+            if (ball.plugin.revealStartTime === null) {
+                return 1;
+            }
+
+            const revealMilliseconds = this.#options.revealSeconds * 1000;
+            if (revealMilliseconds <= 0) {
+                return 0;
+            }
+
+            const elapsedMilliseconds = now - ball.plugin.revealStartTime;
+            return Math.max(0, 1 - elapsedMilliseconds / revealMilliseconds);
+        }
+
+        #remainingRevealMilliseconds() {
+            const now = performance.now();
+            const revealMilliseconds = this.#options.revealSeconds * 1000;
+            const remaining = this.#balls
+                .filter(ball => ball.plugin.covered && ball.plugin.revealStartTime !== null)
+                .map(ball => ball.plugin.revealStartTime + revealMilliseconds - now);
+
+            return Math.max(0, ...remaining);
+        }
+
+        #updateCovers() {
+            const now = performance.now();
+
+            for (const ball of this.#balls) {
+                const opacity = this.#coverOpacity(ball, now);
+                if (opacity === 0) {
+                    ball.plugin.covered = false;
+                    ball.plugin.revealStartTime = null;
+                }
+
+                ball.plugin.coverOpacity = opacity;
+                ball.render.visible = opacity < 1;
+            }
+        }
+
+        #drawCovers(balls) {
+            const context = this.#render.context;
+
+            Matter.Render.startViewTransform(this.#render);
+            context.fillStyle = this.#options.ballCoverColour;
+            for (const ball of balls) {
+                const opacity = ball.plugin.coverOpacity;
+                if (opacity === 0) {
+                    continue;
+                }
+
+                context.globalAlpha = opacity;
+                context.beginPath();
+                context.arc(ball.position.x, ball.position.y, ball.circleRadius, 0, 2 * Math.PI);
+                context.fill();
+            }
+            context.globalAlpha = 1;
             Matter.Render.endViewTransform(this.#render);
         }
 
@@ -735,6 +905,9 @@
                     render: render,
                     plugin: {
                         number: number,
+                        covered: this.#newBallsCovered,
+                        revealStartTime: null,
+                        coverOpacity: this.#newBallsCovered ? 1 : 0,
                     },
                 },
             );

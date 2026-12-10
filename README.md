@@ -46,11 +46,15 @@ Create a smaller bingo-blower, for example for phones: `new BingoBlower({width: 
 
 Create a bingo-blower with bigger balls: `new BingoBlower({ballSize: 0.06})` (you will also need to increase `windForce` or decrease `density`, because bigger balls are heavier!)
 
-Blur the bingo-blower for the first 3 seconds, so that the balls are harder to count: `new BingoBlower({revealSeconds: 3})`
+Blur the bingo-blower for the first 3 seconds, so that the balls are harder to count: `new BingoBlower({blurSeconds: 3})`
 
 Frost the edges of the bingo-blower, so that the balls there cannot be counted, even from a screenshot: `new BingoBlower({frostedEdges: true})`
 
 Frost or unfrost the edges while the bingo-blower is running: `blower.addFrostedEdges()` and `blower.removeFrostedEdges()`
+
+Hide the colours of the balls, and reveal only the colour of the ball drawn: `new BingoBlower({hiddenColours: true})`
+
+Hide the colours of the balls, and reveal them all when drawing: `new BingoBlower({hiddenColours: true, revealOnDraw: 'all'})`
 
 Add a lot of balls: `blower.addBalls([10, 15, 20, 25])`
 
@@ -88,11 +92,16 @@ All options are optional.
 | `drawnBallHighlight` | `'Black'` | Colour of the ring around the ball drawn |
 | `drawnBallThickness` | `0.25` | Thickness of the ring around the ball drawn, as a fraction of the ball's diameter. The ring sits outside the ball |
 | `timeSeconds` | `3` | How long the balls keep tumbling after the target appears |
-| `revealSeconds` | `0` | How long the blower takes to go from blurry to sharp (0 for no blur) |
+| `blurSeconds` | `0` | How long the blower takes to go from blurry to sharp (0 for no blur) |
 | `frostedEdges` | `false` | Whether the edges of the blower start frosted, so that the balls there cannot be counted |
 | `edgeBlur` | `0.12` | How much the frosted edges are blurred: roughly the size of the area each blurred pixel averages over, as a fraction of the bingo-blower's width |
 | `edgeBand` | `0.44` | How much of the bingo-blower's width is frosted, split equally between both sides: 0.5 frosts a quarter from each side, 1 frosts everything |
 | `edgeFrost` | `0.5` | How much the frosted edges are washed out to white, from 0 (not at all) to 1 (completely) |
+| `hiddenColours` | `false` | Whether the balls start covered, so that their colours and numbers cannot be seen |
+| `revealOnDraw` | `'drawn'` | What `drawBall()` reveals when the balls are covered: `'drawn'`, `'all'` or `'none'` |
+| `hideOnReset` | `true` | Whether `reset()` covers again the balls that the draw revealed |
+| `ballCoverColour` | `'Black'` | Colour of the cover over the balls. Must be a CSS colour, or `new BingoBlower()` throws an error |
+| `revealSeconds` | `2` | How long the cover takes to fade away when balls are revealed |
 
 Only `width` is in pixels.
 Everything else scales with it, so a bingo-blower of any width looks and moves like the default one, only bigger or smaller.
@@ -144,9 +153,12 @@ Any other colour is simply lowercased.
 
 The `number` is the number on the ball, or `null` if the balls are not numbered.
 
+If the colours are hidden, the draw also reveals balls: see [hidden colours](#hidden-colours).
+
 ### `blower.reset()`
 
 Hides the target, removes the highlight and lets the balls move again. Cancels a draw in progress.
+If the colours are hidden, it also covers again the balls that the draw revealed, unless `hideOnReset` is false: see [hidden colours](#hidden-colours).
 
 ### `blower.addMouseControl()` and `blower.removeMouseControl()`
 
@@ -162,6 +174,35 @@ Calling `addMouseControl()` while it is locked does nothing.
 Frosts the edges of the blower, or removes the frosting, while it is running.
 The `frostedEdges` option only sets whether the edges start frosted.
 The frosting uses `edgeBlur`, `edgeBand` and `edgeFrost` from `new BingoBlower()`.
+
+### Hidden colours
+
+With `hiddenColours: true`, every ball is covered in `ballCoverColour`, so that neither its colour nor its number can be seen.
+The cover is drawn over the balls before each frame is shown, so their true colours never appear on screen, not even in a screenshot.
+
+What `drawBall()` reveals is set by `revealOnDraw`:
+
+- `'drawn'`: only the ball drawn, as it is highlighted
+- `'all'`: every ball, while the balls tumble, before the target appears. The draw takes `revealSeconds` longer
+- `'none'`: nothing. `drawBall()` still returns the true colour of the ball drawn
+
+A reveal fades the cover away over `revealSeconds`.
+`drawBall()` resolves as soon as the ball drawn is highlighted, while it is still being revealed.
+
+With `hideOnReset: true`, `reset()` covers again the balls that the draw revealed.
+With `revealOnDraw: 'all'`, it covers every ball, including balls added since the draw.
+With `hideOnReset: false`, they stay revealed.
+
+If the ball drawn stays covered, pick a `drawnBallHighlight` that stands out against `ballCoverColour`: the default black ring is hard to see on a black ball.
+
+### `blower.hideColours()` and `blower.revealColours()`
+
+`hideColours()` covers every ball at once.
+Balls added while the colours are hidden are covered too.
+The `hiddenColours` option only sets whether the balls start covered.
+
+`revealColours()` fades the cover away from every ball over `revealSeconds`, while the balls keep moving.
+It returns a promise that resolves when the fade ends, or straight away if no ball is covered.
 
 ### `blower.destroy()`
 
