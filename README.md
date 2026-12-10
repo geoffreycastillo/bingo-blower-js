@@ -42,6 +42,8 @@ See the [wiki](https://github.com/geoffreycastillo/bingo-blower-js/wiki) for adv
 
 ## Examples
 
+Create a round bingo-blower: `new BingoBlower({shape: 'round'})`, or a round one on a stand: `new BingoBlower({shape: 'roundWithStand'})`
+
 Create a smaller bingo-blower, for example for phones: `new BingoBlower({width: 300})` (everything shrinks with it, and the balls move the same way)
 
 Create a bingo-blower with bigger balls: `new BingoBlower({ballSize: 0.06})` (you will also need to increase `windForce` or decrease `density`, because bigger balls are heavier!)
@@ -76,7 +78,8 @@ All options are optional.
 | Option | Default | Description |
 | --- | --- | --- |
 | `el` | `'world'` | Id of the canvas where the bingo-blower is drawn |
-| `width` | `500` | Width and height of the bingo-blower in pixels, which is a square |
+| `width` | `500` | Width of the bingo-blower in pixels. The canvas is a square, except with `'roundWithStand'`, where it is 15% taller to fit the stand |
+| `shape` | `'square'` | Shape of the bingo-blower: `'square'`, `'round'` or `'roundWithStand'` |
 | `wallWidth` | `0.06` | Width of the walls, as a fraction of the bingo-blower's width |
 | `ballSize` | `0.02` | Radius of the balls, as a fraction of the bingo-blower's width |
 | `numberedBallSize` | `0.03` | Radius of the numbered balls, as a fraction of the bingo-blower's width |
@@ -95,7 +98,7 @@ All options are optional.
 | `blurSeconds` | `0` | How long the blower takes to go from blurry to sharp (0 for no blur) |
 | `frostedEdges` | `false` | Whether the edges of the blower start frosted, so that the balls there cannot be counted |
 | `edgeBlur` | `0.12` | How much the frosted edges are blurred: roughly the size of the area each blurred pixel averages over, as a fraction of the bingo-blower's width |
-| `edgeBand` | `0.44` | How much of the bingo-blower's width is frosted, split equally between both sides: 0.5 frosts a quarter from each side, 1 frosts everything |
+| `edgeBand` | `0.44` | How much of the bingo-blower's width is frosted, split equally between both sides: 0.5 frosts a quarter from each side, 1 frosts everything. A round bingo-blower is frosted in a ring along its wall |
 | `edgeFrost` | `0.5` | How much the frosted edges are washed out to white, from 0 (not at all) to 1 (completely) |
 | `hiddenColours` | `false` | Whether the balls start covered, so that their colours and numbers cannot be seen |
 | `revealOnDraw` | `'drawn'` | What `drawBall()` reveals when the balls are covered: `'drawn'`, `'all'` or `'none'` |
@@ -105,7 +108,6 @@ All options are optional.
 
 Only `width` is in pixels.
 Everything else scales with it, so a bingo-blower of any width looks and moves like the default one, only bigger or smaller.
-`wallWidth`, `ballSize`, `numberedBallSize`, `targetWidth`, `targetThickness`, `drawnBallThickness`, `edgeBlur`, `edgeBand` and `edgeFrost` must be between 0 and 1, or `new BingoBlower()` throws an error.
 
 See the [matter.js documentation](https://brm.io/matter-js/docs/classes/Body.html) for details on `density`, `friction`, `frictionAir`, `frictionStatic` and `restitution`.
 

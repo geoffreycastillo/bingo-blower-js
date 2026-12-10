@@ -2,6 +2,7 @@
     const DEFAULT_OPTIONS = {
         el: 'world',
         width: 500,
+        shape: 'square',
         wallWidth: 0.06,
         ballSize: 0.02,
         numberedBallSize: 0.03,
@@ -43,6 +44,8 @@
 
     const REVEAL_ON_DRAW_VALUES = ['drawn', 'all', 'none'];
 
+    const SHAPES = ['square', 'round', 'roundWithStand'];
+
     const DEFAULT_COLOURS = ['Red', 'MediumBlue', 'Gold', 'LimeGreen', 'Sienna'];
 
     const LABELS = {
@@ -67,7 +70,16 @@
     const WALL_COLOUR = 'LightGray';
     const BACKGROUND_COLOUR = 'White';
     const WORLD_SIZE = 500;
+    const CENTRE = WORLD_SIZE / 2;
     const WALL_THICKNESS = WORLD_SIZE;
+    const RING_THICKNESS = 0.2 * WORLD_SIZE;
+    const RING_SEGMENTS = 128;
+    const STAND_HEIGHT = 0.15;
+    const STAND_TOP_WIDTH = 0.36;
+    const STAND_BOTTOM_WIDTH = 0.56;
+    const WIND_SOURCE_X = CENTRE;
+    const WIND_SOURCE_Y = WORLD_SIZE;
+    const WIND_SOURCE_RADIUS = 0.1 * WORLD_SIZE;
     const EDGE_FEATHER = 0.11;
     const START_BLUR = 0.2;
     const BOTTOM_WALL_ANGLE = 0.361799;
@@ -105,11 +117,11 @@
         }
     }
 
-    function checkRevealOnDraw(options) {
-        const {revealOnDraw} = options;
-        if (!REVEAL_ON_DRAW_VALUES.includes(revealOnDraw)) {
-            const allowed = REVEAL_ON_DRAW_VALUES.join(', ');
-            throw new Error(`BingoBlower: revealOnDraw is ${revealOnDraw} but must be one of ${allowed}`);
+    function checkAllowed(options, name, allowedValues) {
+        const value = options[name];
+        if (!allowedValues.includes(value)) {
+            const allowed = allowedValues.join(', ');
+            throw new Error(`BingoBlower: ${name} is ${value} but must be one of ${allowed}`);
         }
     }
 
@@ -184,7 +196,6 @@
         #target;
         #mouse;
         #mouseConstraint;
-        #windSource;
         #walls;
         #edgeMask;
         #blurSteps;
@@ -202,7 +213,9 @@
         /**
          * @param {Object} [options]
          * @param {string} [options.el='world'] - Id of the canvas where the bingo-blower is drawn
-         * @param {number} [options.width=500] - Width and height of the bingo-blower in pixels, which is a square
+         * @param {number} [options.width=500] - Width of the bingo-blower in pixels. The canvas is a square, except with
+         * `shape: 'roundWithStand'`, where it is 15% taller to fit the stand
+         * @param {string} [options.shape='square'] - Shape of the bingo-blower: 'square', 'round' or 'roundWithStand'
          * @param {number} [options.wallWidth=0.06] - Width of the walls, as a fraction of the blower's width
          * @param {number} [options.ballSize=0.02] - Radius of the balls, as a fraction of the blower's width
          * @param {number} [options.numberedBallSize=0.03] - Radius of the numbered balls, as a fraction of the blower's
@@ -226,7 +239,8 @@
          * @param {number} [options.edgeBlur=0.12] - How much the frosted edges are blurred: roughly the size of the area
          * each blurred pixel averages over, as a fraction of the blower's width
          * @param {number} [options.edgeBand=0.44] - How much of the blower's width is frosted, split equally between both
-         * sides: 0.5 frosts a quarter from each side, 1 frosts everything
+         * sides: 0.5 frosts a quarter from each side, 1 frosts everything. A round blower is frosted in a ring along its
+         * wall
          * @param {number} [options.edgeFrost=0.5] - How much the frosted edges are washed out to white, from 0 (not at all) to 1 (completely)
          * @param {boolean} [options.hiddenColours=false] - Whether the balls start covered, so that their colours and
          * numbers cannot be seen. Use `hideColours()` and `revealColours()` to change it later
@@ -240,9 +254,12 @@
         constructor(options = {}) {
             this.#options = {...DEFAULT_OPTIONS, ...options};
             checkFractions(this.#options);
-            checkRevealOnDraw(this.#options);
+            checkAllowed(this.#options, 'revealOnDraw', REVEAL_ON_DRAW_VALUES);
+            checkAllowed(this.#options, 'shape', SHAPES);
             checkBallCoverColour(this.#options);
-            const {el, width, blurSeconds} = this.#options;
+            const {el, width, shape, blurSeconds} = this.#options;
+            const standHeight = shape === 'roundWithStand' ? STAND_HEIGHT : 0;
+            const height = Math.round(width * (1 + standHeight));
 
             const canvas = document.getElementById(el);
             if (!canvas) {
@@ -257,11 +274,11 @@
                 engine: this.#engine,
                 bounds: {
                     min: {x: 0, y: 0},
-                    max: {x: WORLD_SIZE, y: WORLD_SIZE},
+                    max: {x: WORLD_SIZE, y: WORLD_SIZE * height / width},
                 },
                 options: {
                     width: width,
-                    height: width,
+                    height: height,
                     wireframes: false,
                     background: BACKGROUND_COLOUR,
                 },
@@ -277,12 +294,10 @@
             this.#blurSteps = this.#createBlurSteps();
             this.#frostBand = this.#createCanvas(width);
 
-            this.#walls = this.#createWalls();
-            this.#windSource = this.#createWindSource();
+            this.#walls = shape === 'square' ? this.#createSquareWalls() : this.#createRoundWalls();
             this.#target = this.#createTarget();
             Matter.Composite.add(this.#engine.world, [
                 ...this.#walls,
-                this.#windSource,
                 this.#target,
             ]);
 
@@ -318,6 +333,7 @@
             });
 
             Matter.Events.on(this.#render, 'afterRender', () => {
+                this.#drawRoundBlower();
                 this.#drawCovers(this.#balls);
                 if (this.#frostedEdges) {
                     this.#frostEdges();
@@ -596,12 +612,24 @@
         };
 
         #keepInsideBlower(position) {
-            const {wallWidth, ballSize, numberedBallSize} = this.#options;
+            const {shape, wallWidth, ballSize, numberedBallSize} = this.#options;
             const size = this.#numbered ? numberedBallSize : ballSize;
             const margin = (wallWidth + size) * WORLD_SIZE;
 
-            position.x = Math.min(Math.max(position.x, margin), WORLD_SIZE - margin);
-            position.y = Math.min(Math.max(position.y, margin), WORLD_SIZE - margin);
+            if (shape === 'square') {
+                position.x = Math.min(Math.max(position.x, margin), WORLD_SIZE - margin);
+                position.y = Math.min(Math.max(position.y, margin), WORLD_SIZE - margin);
+                return;
+            }
+
+            const limit = CENTRE - margin;
+            const offsetX = position.x - CENTRE;
+            const offsetY = position.y - CENTRE;
+            const distance = Math.hypot(offsetX, offsetY);
+            if (distance > limit) {
+                position.x = CENTRE + offsetX * limit / distance;
+                position.y = CENTRE + offsetY * limit / distance;
+            }
         }
 
         #freeze() {
@@ -630,7 +658,7 @@
             bandContext.globalCompositeOperation = 'source-over';
             bandContext.fillStyle = BACKGROUND_COLOUR;
             bandContext.fillRect(0, 0, width, width);
-            bandContext.drawImage(source, 0, 0, width, width);
+            bandContext.drawImage(source, 0, 0, source.width, source.width, 0, 0, width, width);
 
             bandContext.globalAlpha = edgeFrost;
             bandContext.fillRect(0, 0, width, width);
@@ -641,13 +669,14 @@
 
             context.drawImage(this.#frostBand, 0, 0);
 
-            const sharpBodies = [...this.#walls, this.#windSource, this.#target];
+            const sharpBodies = [...this.#walls, this.#target];
             if (this.#drawnBall) {
                 sharpBodies.push(this.#drawnBall);
             }
             Matter.Render.startViewTransform(this.#render);
             Matter.Render.bodies(this.#render, sharpBodies, context);
             Matter.Render.endViewTransform(this.#render);
+            this.#drawRoundBlower();
 
             if (this.#drawnBall) {
                 this.#drawCovers([this.#drawnBall]);
@@ -753,7 +782,65 @@
             Matter.Render.endViewTransform(this.#render);
         }
 
+        #drawRoundBlower() {
+            const {shape} = this.#options;
+            if (shape === 'square') {
+                return;
+            }
+
+            const wallWidth = this.#options.wallWidth * WORLD_SIZE;
+            const context = this.#render.context;
+
+            Matter.Render.startViewTransform(this.#render);
+            context.fillStyle = WALL_COLOUR;
+
+            if (shape === 'roundWithStand') {
+                const top = WORLD_SIZE - wallWidth;
+                const bottom = WORLD_SIZE * (1 + STAND_HEIGHT);
+                const topHalfWidth = STAND_TOP_WIDTH * WORLD_SIZE / 2;
+                const bottomHalfWidth = STAND_BOTTOM_WIDTH * WORLD_SIZE / 2;
+                context.beginPath();
+                context.moveTo(CENTRE - topHalfWidth, top);
+                context.lineTo(CENTRE + topHalfWidth, top);
+                context.lineTo(CENTRE + bottomHalfWidth, bottom);
+                context.lineTo(CENTRE - bottomHalfWidth, bottom);
+                context.closePath();
+                context.fill();
+            }
+
+            context.beginPath();
+            context.arc(CENTRE, CENTRE, CENTRE, 0, 2 * Math.PI);
+            context.arc(CENTRE, CENTRE, CENTRE - wallWidth, 0, 2 * Math.PI, true);
+            context.fill();
+
+            Matter.Render.endViewTransform(this.#render);
+        }
+
         #createEdgeMask() {
+            return this.#options.shape === 'square' ? this.#createSquareEdgeMask() : this.#createRoundEdgeMask();
+        }
+
+        #createRoundEdgeMask() {
+            const {width, edgeBand} = this.#options;
+            const mask = this.#createCanvas(width);
+            const context = mask.getContext('2d');
+            const radius = width / 2;
+            const band = edgeBand / 2 * width;
+            const bandStart = Math.max(0, radius - band);
+            const featherStart = Math.max(0, bandStart - EDGE_FEATHER * width);
+            const gradient = context.createRadialGradient(radius, radius, 0, radius, radius, radius);
+
+            gradient.addColorStop(featherStart / radius, 'transparent');
+            gradient.addColorStop(bandStart / radius, 'black');
+            context.fillStyle = gradient;
+            context.beginPath();
+            context.arc(radius, radius, radius, 0, 2 * Math.PI);
+            context.fill();
+
+            return mask;
+        }
+
+        #createSquareEdgeMask() {
             const {width, edgeBand} = this.#options;
             const mask = this.#createCanvas(width);
             const context = mask.getContext('2d');
@@ -805,10 +892,10 @@
         #drawScaled(source, destination) {
             const context = destination.getContext('2d');
             context.clearRect(0, 0, destination.width, destination.height);
-            context.drawImage(source, 0, 0, destination.width, destination.height);
+            context.drawImage(source, 0, 0, source.width, source.width, 0, 0, destination.width, destination.height);
         }
 
-        #createWalls() {
+        #createSquareWalls() {
             const wallWidth = this.#options.wallWidth * WORLD_SIZE;
             const wallLength = WORLD_SIZE + 2 * WALL_THICKNESS;
             const top = wallWidth - WALL_THICKNESS / 2;
@@ -833,17 +920,33 @@
                     ...wallOptions,
                     angle: BOTTOM_WALL_ANGLE,
                 }),
+                Matter.Bodies.circle(WIND_SOURCE_X, WIND_SOURCE_Y, WIND_SOURCE_RADIUS, wallOptions),
             ];
         }
 
-        #createWindSource() {
+        #createRoundWalls() {
+            const innerRadius = CENTRE - this.#options.wallWidth * WORLD_SIZE;
+            const middleRadius = innerRadius + RING_THICKNESS / 2;
+            const segments = [];
 
-            return Matter.Bodies.circle(WORLD_SIZE / 2, WORLD_SIZE, 0.1 * WORLD_SIZE, {
-                isStatic: true,
-                render: {
-                    fillStyle: WALL_COLOUR,
-                },
-            });
+            for (let i = 0; i < RING_SEGMENTS; i++) {
+                const angle = 2 * Math.PI * i / RING_SEGMENTS;
+                segments.push(Matter.Bodies.rectangle(
+                    CENTRE + middleRadius * Math.cos(angle),
+                    CENTRE + middleRadius * Math.sin(angle),
+                    RING_THICKNESS,
+                    RING_THICKNESS,
+                    {
+                        isStatic: true,
+                        angle: angle,
+                        render: {
+                            visible: false,
+                        },
+                    },
+                ));
+            }
+
+            return segments;
         }
 
         #createTarget() {
@@ -873,7 +976,6 @@
 
         #createBall(colour, number) {
             const {ballSize, numberedBallSize, friction, frictionAir, frictionStatic, restitution} = this.#options;
-            const wallWidth = this.#options.wallWidth * WORLD_SIZE;
             let radius = ballSize * WORLD_SIZE;
             let density = this.#options.density;
             const render = {
@@ -892,9 +994,11 @@
                 };
             }
 
+            const position = this.#spawnPosition(radius);
+
             return Matter.Bodies.circle(
-                randomBetween(2 * wallWidth + 10, WORLD_SIZE - 2 * wallWidth - 10),
-                randomBetween(0.8 * WORLD_SIZE, 0.9 * WORLD_SIZE),
+                position.x,
+                position.y,
                 radius,
                 {
                     density: density,
@@ -911,6 +1015,25 @@
                     },
                 },
             );
+        }
+
+        #spawnPosition(radius) {
+            const wallWidth = this.#options.wallWidth * WORLD_SIZE;
+
+            if (this.#options.shape === 'square') {
+                return {
+                    x: randomBetween(2 * wallWidth + 10, WORLD_SIZE - 2 * wallWidth - 10),
+                    y: randomBetween(0.8 * WORLD_SIZE, 0.9 * WORLD_SIZE),
+                };
+            }
+
+            const limit = CENTRE - wallWidth - radius;
+            const offsetY = randomBetween(0.6, 0.9) * limit;
+            const halfChord = Math.sqrt(limit ** 2 - offsetY ** 2);
+            return {
+                x: CENTRE + randomBetween(-halfChord, halfChord),
+                y: CENTRE + offsetY,
+            };
         }
 
         #numberedTexture(colour, number) {
@@ -986,14 +1109,12 @@
         #applyWind() {
             const windForce = this.#options.windForce;
             const force = windForce * FORCE_SCALE;
-            const windSource = this.#windSource.position;
-            const windRadius = this.#windSource.circleRadius;
 
             for (const ball of this.#balls) {
-                const distanceX = Math.abs(windSource.x - ball.position.x);
-                const distanceY = windSource.y - ball.position.y;
+                const distanceX = Math.abs(WIND_SOURCE_X - ball.position.x);
+                const distanceY = WIND_SOURCE_Y - ball.position.y;
 
-                if (distanceX < 2 * windRadius) {
+                if (distanceX < 2 * WIND_SOURCE_RADIUS) {
                     Matter.Body.applyForce(ball, ball.position, {x: 0, y: -force * WORLD_SIZE / distanceY});
                 }
             }
